@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Toca</title>
+<title>TÓQUEDI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -137,7 +137,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
 
 <section id="join">
   <form class="card" id="joinForm" autocomplete="on">
-    <div class="logo"><svg><use href="#i-logo"/></svg>toca</div>
+    <div class="logo"><svg><use href="#i-logo"/></svg>TÓQUEDI</div>
     <h1>Entrar na sala</h1>
     <p>Voz com supressão de ruído e tela em 1080p para o seu grupo.</p>
     <label for="fName">Seu nome</label>
@@ -154,7 +154,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
 
 <section id="room" class="hide">
   <header>
-    <div class="logo"><svg><use href="#i-logo"/></svg>toca</div>
+    <div class="logo"><svg><use href="#i-logo"/></svg>TÓQUEDI</div>
     <div id="roomName"></div>
     <div class="sp"></div>
     <button class="ghost" id="invite">Copiar convite<span></span></button>
@@ -300,7 +300,7 @@ async function claimSlot(){
 
 function enterRoom(){
   $('join').classList.add('hide'); $('room').classList.remove('hide');
-  $('roomName').textContent = roomLabel; document.title = `${roomLabel} · Toca`;
+  $('roomName').textContent = roomLabel; document.title = `${roomLabel} · TÓQUEDI`;
   history.replaceState(null, '', '#' + encodeURIComponent(roomLabel));
   peer.on('connection', c => wireConn(c, false));
   peer.on('call', onCall);
