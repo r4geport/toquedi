@@ -36,6 +36,13 @@ input:focus,select:focus{border-color:var(--focus);outline:0}
 .primary{width:100%;height:46px;margin-top:20px;border:0;border-radius:8px;background:var(--acc);color:#161616;font:800 15px var(--display);letter-spacing:.04em;text-transform:uppercase}
 .primary:disabled{opacity:.6;cursor:wait}
 .note{font-size:13px;color:var(--mute);margin-top:14px}
+.chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--mute);cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--ok)}
+.empty .primary{width:auto;padding:0 22px;margin-top:18px}
+.mprog{height:3px;background:var(--line);border-radius:2px;margin:8px 0 2px;overflow:hidden}
+.mprog i{display:block;height:100%;width:0;background:var(--ink);transition:width .5s linear}
+#mTime{font:11px var(--mono);color:var(--mute)}
+.ic .live{cursor:pointer}
 .err{color:var(--bad);font-size:14px;margin-top:12px;min-height:1em}
 
 /* sala */
@@ -177,6 +184,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
     <input type="text" id="fRoom" maxlength="40" required placeholder="ex.: galera">
     <label for="fPass">Senha da sala</label>
     <input type="password" id="fPass" maxlength="64" required autocomplete="current-password">
+    <label class="chk"><input type="checkbox" id="fRemember" checked>Lembrar sala e senha neste PC</label>
     <button class="primary" id="joinBtn">Entrar</button>
     <div class="err" id="joinErr" role="alert"></div>
     <div class="note">Mesma sala e mesma senha = mesma conversa. A senha nunca sai do seu navegador: ela só gera o endereço secreto da sala.</div>
@@ -197,7 +205,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
       <div id="music">
         <div class="ph">Música</div>
         <div id="ytWrap" class="hide"><div id="ytBox"></div></div>
-        <div class="mnow"><b id="mTitle">Nada tocando</b><small id="mBy">Cole um link do YouTube aqui ou no chat</small></div>
+        <div class="mnow"><b id="mTitle">Nada tocando</b><small id="mBy">Cole um link do YouTube aqui ou no chat</small><div class="mprog"><i id="mBar"></i></div><small id="mTime"></small></div>
         <div class="mctl"><button type="button" id="mPlay" aria-label="Tocar ou pausar" disabled><svg><use href="#i-play"/></svg></button><button type="button" id="mSkip" aria-label="Pular" disabled><svg><use href="#i-skip"/></svg></button><input type="range" id="mVol" min="0" max="100" aria-label="Volume da música"></div>
         <button type="button" id="mUnlock" class="hide">Clique para ouvir a música</button>
         <form id="mForm"><input type="text" id="mIn" placeholder="Link do YouTube" autocomplete="off"><button>Tocar</button></form>
@@ -235,7 +243,7 @@ const NS = 'https://cdn.jsdelivr.net/npm/@sapphi-red/web-noise-suppressor@0.4.2/
 const MAX = 10;
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 const $ = id => document.getElementById(id);
-const store = { get(k){ try{ return localStorage.getItem(k) }catch{ return null } }, set(k,v){ try{ localStorage.setItem(k,v) }catch{} } };
+const store = { get(k){ try{ return localStorage.getItem(k) }catch{ return null } }, set(k,v){ try{ localStorage.setItem(k,v) }catch{} }, del(k){ try{ localStorage.removeItem(k) }catch{} } };
 
 let peer, myId, myName, prefix, roomLabel;
 let ctx, micStream, micSrc, rnnoise, rnLoaded = null, outDest, sendStream, localAnalyser;
@@ -301,7 +309,10 @@ const applyMute = () => { sendStream?.getAudioTracks().forEach(t => t.enabled = 
 /* ---------- entrar ---------- */
 $('fName').value = store.get('toca-name') || '';
 $('fRoom').value = decodeURIComponent(location.hash.slice(1)) || store.get('toca-room') || '';
-($('fName').value ? ($('fRoom').value ? $('fPass') : $('fRoom')) : $('fName')).focus();
+const savedPass = () => store.get('tq-pass-' + $('fRoom').value.trim().toLowerCase());
+$('fPass').value = savedPass() || '';
+$('fRoom').addEventListener('input', () => { $('fPass').value = savedPass() || ''; });
+(!$('fName').value ? $('fName') : !$('fRoom').value ? $('fRoom') : !$('fPass').value ? $('fPass') : $('joinBtn')).focus();
 
 $('joinForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -309,6 +320,7 @@ $('joinForm').addEventListener('submit', async e => {
   myName = $('fName').value.trim(); roomLabel = $('fRoom').value.trim();
   const pass = $('fPass').value; if (!myName || !roomLabel || !pass) return;
   store.set('toca-name', myName); store.set('toca-room', roomLabel);
+  $('fRemember').checked ? store.set('tq-pass-' + roomLabel.toLowerCase(), pass) : store.del('tq-pass-' + roomLabel.toLowerCase());
   $('joinBtn').disabled = true; $('joinErr').textContent = ''; $('joinBtn').textContent = 'Conectando…';
   try {
     prefix = 'toca-' + (await sha(`toca|${roomLabel.toLowerCase()}|${pass}`)).slice(0, 28);
@@ -387,7 +399,7 @@ function wireConn(conn, outgoing){
     if (music.v) conn.send({ t: 'music', s: wire(music), sync: true });
     if (myId < conn.peer) startAudio(p);
     if (screenStream) sendScreen(p);
-    if (isNew && p.name !== '…') sys(`${p.name} entrou.`);
+    if (isNew && p.name !== '…'){ sys(`${p.name} entrou.`); chime('in'); }
     renderPeople();
   });
   conn.on('data', d => onData(conn.peer, d));
@@ -396,9 +408,9 @@ function wireConn(conn, outgoing){
 }
 function onData(id, d){
   const p = ensure(id); if (!d || typeof d !== 'object') return;
-  if (d.t === 'hello'){ const first = p.name === '…'; Object.assign(p, { name: String(d.name).slice(0, 24), muted: !!d.muted, deaf: !!d.deaf, sharing: !!d.sharing }); if (first) sys(`${p.name} entrou.`); }
+  if (d.t === 'hello'){ const first = p.name === '…'; Object.assign(p, { name: String(d.name).slice(0, 24), muted: !!d.muted, deaf: !!d.deaf, sharing: !!d.sharing }); if (first){ sys(`${p.name} entrou.`); chime('in'); } }
   else if (d.t === 'state'){ p.muted = !!d.muted; p.deaf = !!d.deaf; p.sharing = !!d.sharing; if (!p.sharing) removeTile(id); }
-  else if (d.t === 'chat') addMsg(p.name, String(d.text).slice(0, 1000), d.ts);
+  else if (d.t === 'chat'){ addMsg(p.name, String(d.text).slice(0, 1000), d.ts); chime('msg'); unreadBump(); }
   else if (d.t === 'music') onMusic(d, id);
   else if (d.t === 'ping') p.conn?.open && p.conn.send({ t: 'pong', a: d.a });
   else if (d.t === 'pong' && typeof d.a === 'number'){ const r = Date.now() - d.a; if (r >= 0 && r < 5000) p.rtt = Math.min(p.rtt ?? Infinity, r); }
@@ -408,7 +420,7 @@ function dropPeer(id){
   const p = peers.get(id); if (!p) return;
   p.audioCall?.close(); p.screenOut?.close(); p.screenIn?.close(); p.audio.srcObject = null;
   peers.delete(id); removeTile(id);
-  if (p.name !== '…') sys(`${p.name} saiu.`);
+  if (p.name !== '…'){ sys(`${p.name} saiu.`); chime('out'); }
   renderPeople();
 }
 const broadcast = msg => peers.forEach(p => p.conn?.open && p.conn.send(msg));
@@ -437,7 +449,7 @@ function onCall(call){
   if (call.metadata?.kind === 'screen'){
     p.screenIn?.close(); p.screenIn = call; p.sharing = true;
     call.answer(undefined, { sdpTransform: sdpT });
-    call.on('stream', s => addTile(call.peer, s));
+    call.on('stream', s => { const fresh = !$('stage').querySelector(`.tile[data-id="${CSS.escape(call.peer)}"]`); addTile(call.peer, s); if (fresh){ toast(`${p.name} começou a compartilhar a tela.`); chime('in'); } });
     call.on('close', () => { if (p.screenIn === call){ p.screenIn = null; removeTile(call.peer); } });
   } else {
     if (p.audioCall && p.audioCall !== call) p.audioCall.close();
@@ -540,7 +552,7 @@ function renderStage(){
   tiles.forEach(t => t.classList.toggle('hide', !!focusId && t.dataset.id !== focusId));
   if (!tiles.length){
     const e = document.createElement('div'); e.className = 'empty';
-    e.innerHTML = `<svg viewBox="0 0 160 100"><rect x="10" y="8" width="140" height="78" rx="8" fill="#222" stroke="#2F2F2F" stroke-width="2"/><path d="M20 76c0-26 26-48 60-48s60 22 60 48z" fill="#5A5A5A" opacity=".18"/><path d="M48 76c0-15 14-28 32-28s32 13 32 28z" fill="#5A5A5A" opacity=".35"/><circle cx="80" cy="64" r="7" fill="#CFCFCF"/><rect x="60" y="88" width="40" height="5" rx="2.5" fill="#2F2F2F"/></svg><div class="big">Ninguém compartilhando</div>Clique no botão de tela, lá embaixo, para mostrar um jogo, um vídeo ou o que estiver fazendo.`;
+    e.innerHTML = `<svg viewBox="0 0 160 100"><rect x="10" y="8" width="140" height="78" rx="8" fill="#222" stroke="#2F2F2F" stroke-width="2"/><path d="M20 76c0-26 26-48 60-48s60 22 60 48z" fill="#5A5A5A" opacity=".18"/><path d="M48 76c0-15 14-28 32-28s32 13 32 28z" fill="#5A5A5A" opacity=".35"/><circle cx="80" cy="64" r="7" fill="#CFCFCF"/><rect x="60" y="88" width="40" height="5" rx="2.5" fill="#2F2F2F"/></svg>` + (peers.size ? `<div class="big">Ninguém compartilhando</div>Clique no botão de tela, lá embaixo, para mostrar um jogo, um vídeo ou o que estiver fazendo.` : `<div class="big">Só você por aqui</div>Mande o convite para o pessoal. A senha vai separada.<br><button type="button" class="primary inv">Copiar convite</button>`);
     st.append(e);
   }
 }
@@ -559,7 +571,31 @@ function renderPeople(){
   const list = [...peers.values()].filter(p => p.conn?.open);
   $('people').innerHTML = personHTML(me, true) + list.map(p => personHTML(p)).join('');
   $('countLbl').textContent = `Na sala · ${list.length + 1}`;
+  if (!$('stage').querySelector('.tile')) renderStage();
 }
+/* clicar no ícone de tela ao lado do nome destaca a tela daquela pessoa */
+$('people').addEventListener('click', e => {
+  if (!e.target.closest('.live')) return;
+  const id = e.target.closest('li').dataset.id;
+  if ($('stage').querySelector(`.tile[data-id="${CSS.escape(id)}"]`)){ focusId = id; renderStage(); }
+});
+$('stage').addEventListener('click', e => { if (e.target.closest('.inv')) $('invite').click(); });
+/* sons curtos, gerados na hora (sem arquivo) */
+function chime(kind){
+  if (deaf || !ctx) return;
+  const notes = { in: [660, 880], out: [660, 440], msg: [990] }[kind]; if (!notes) return;
+  const t0 = ctx.currentTime;
+  notes.forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = t0 + i * 0.09;
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(kind === 'msg' ? 0.05 : 0.08, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.2);
+  });
+}
+/* mensagens não lidas aparecem no título da aba */
+let unread = 0;
+function unreadBump(){ if (!document.hidden) return; unread++; document.title = `(${unread}) ${roomLabel} · TÓQUEDI`; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && unread){ unread = 0; document.title = `${roomLabel} · TÓQUEDI`; } });
 $('people').addEventListener('input', e => {
   if (!e.target.classList.contains('vol')) return;
   const p = peers.get(e.target.closest('li').dataset.id); if (!p) return;
@@ -723,6 +759,12 @@ setInterval(() => {
   const diff = yt.getCurrentTime() - nowPos(music);
   if (Math.abs(diff) > 0.35){ lastSeek = Date.now(); yt.seekTo(nowPos(music) + 0.1, true); }
 }, 1500);
+setInterval(() => {
+  if (!music.cur){ $('mBar').style.width = '0'; $('mTime').textContent = ''; return; }
+  const dur = yt?.getDuration?.() || 0, cur = Math.min(nowPos(music), dur || Infinity);
+  $('mBar').style.width = dur ? (cur / dur * 100).toFixed(1) + '%' : '0';
+  $('mTime').textContent = dur ? `${fmt(cur)} / ${fmt(dur)}` : fmt(cur);
+}, 500);
 window.tqDebug = () => ({ tocando: yt?.getCurrentTime?.(), deveria: nowPos(music), estado: yt?.getPlayerState?.() });
 
 /* ---------- controles ---------- */
