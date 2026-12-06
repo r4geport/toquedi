@@ -58,7 +58,7 @@ aside{border-right:1px solid var(--line)}
 aside #people{flex:1}
 #music{border-top:1px solid var(--line);padding-bottom:12px}
 #ytWrap{margin:0 12px 10px;border-radius:6px;overflow:hidden;background:#000;height:200px}
-#ytWrap iframe{display:block;width:100%;height:200px}
+#ytWrap iframe{display:block;width:100%;height:200px;pointer-events:none}
 .mnow{padding:0 16px;display:grid;gap:2px}
 .mnow b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mnow small{color:var(--mute);font-size:12px}
@@ -383,7 +383,8 @@ function wireConn(conn, outgoing){
     const p = ensure(conn.peer); const isNew = !p.conn; p.conn = conn; p.outgoing = outgoing;
     if (!outgoing && conn.metadata?.name) p.name = String(conn.metadata.name).slice(0, 24);
     conn.send({ t: 'hello', name: myName, muted, deaf, sharing: !!screenStream });
-    if (music.v) conn.send({ t: 'music', s: music, sync: true });
+    conn.send({ t: 'ping', a: Date.now() });
+    if (music.v) conn.send({ t: 'music', s: wire(music), sync: true });
     if (myId < conn.peer) startAudio(p);
     if (screenStream) sendScreen(p);
     if (isNew && p.name !== '…') sys(`${p.name} entrou.`);
@@ -398,7 +399,9 @@ function onData(id, d){
   if (d.t === 'hello'){ const first = p.name === '…'; Object.assign(p, { name: String(d.name).slice(0, 24), muted: !!d.muted, deaf: !!d.deaf, sharing: !!d.sharing }); if (first) sys(`${p.name} entrou.`); }
   else if (d.t === 'state'){ p.muted = !!d.muted; p.deaf = !!d.deaf; p.sharing = !!d.sharing; if (!p.sharing) removeTile(id); }
   else if (d.t === 'chat') addMsg(p.name, String(d.text).slice(0, 1000), d.ts);
-  else if (d.t === 'music') onMusic(d);
+  else if (d.t === 'music') onMusic(d, id);
+  else if (d.t === 'ping') p.conn?.open && p.conn.send({ t: 'pong', a: d.a });
+  else if (d.t === 'pong' && typeof d.a === 'number'){ const r = Date.now() - d.a; if (r >= 0 && r < 5000) p.rtt = Math.min(p.rtt ?? Infinity, r); }
   renderPeople();
 }
 function dropPeer(id){
@@ -630,12 +633,16 @@ function ensurePlayer(){
 function commit(mut){
   const s = structuredClone(music); s.note = ''; mut(s);
   s.v = music.v + 1; s.by = myId; music = s;
-  broadcast({ t: 'music', s });
+  broadcast({ t: 'music', s: wire(s) });
   if (s.note) sys(s.note);
   applyMusic(); renderMusic();
 }
-function onMusic(d){
-  const s = d.s; if (!s || typeof s.v !== 'number') return;
+/* manda "a música está no segundo X agora", nunca o horário do relógio: assim o relógio errado de um PC não atrapalha */
+const wire = s => ({ ...s, pos: nowPos(s), at: Date.now() });
+function onMusic(d, from){
+  if (!d.s || typeof d.s.v !== 'number' || typeof d.s.pos !== 'number') return;
+  const lat = (peers.get(from)?.rtt ?? 120) / 2;
+  const s = { ...d.s, at: Date.now() - lat };
   if (s.v < music.v || (s.v === music.v && String(s.by) <= String(music.by))) return;
   music = s;
   if (s.note && !d.sync) sys(String(s.note).slice(0, 200));
@@ -704,7 +711,19 @@ $('mForm').addEventListener('submit', e => {
   $('mIn').value = ''; addSong(vid);
 });
 /* corrige atraso de quem ficou para trás */
-setInterval(() => { if (yt && music.cur && music.playing && loadedKey === music.cur.k && yt.getPlayerState?.() === YT.PlayerState.PLAYING && Math.abs(yt.getCurrentTime() - nowPos(music)) > 2) yt.seekTo(nowPos(music), true); }, 5000);
+let lastSeek = 0;
+setInterval(() => {
+  if (!yt?.getPlayerState || !music.cur || loadedKey !== music.cur.k) return;
+  const st = yt.getPlayerState();
+  /* alguém clicou e pausou só no próprio PC, ou o player parou sozinho: volta a seguir a sala */
+  if (music.playing && st === YT.PlayerState.PAUSED) yt.playVideo();
+  if (!music.playing && st === YT.PlayerState.PLAYING) yt.pauseVideo();
+  if (!music.playing && st === YT.PlayerState.PAUSED && Math.abs(yt.getCurrentTime() - music.pos) > 0.35) yt.seekTo(music.pos, true);
+  if (!music.playing || st !== YT.PlayerState.PLAYING || Date.now() - lastSeek < 3000) return;
+  const diff = yt.getCurrentTime() - nowPos(music);
+  if (Math.abs(diff) > 0.35){ lastSeek = Date.now(); yt.seekTo(nowPos(music) + 0.1, true); }
+}, 1500);
+window.tqDebug = () => ({ tocando: yt?.getCurrentTime?.(), deveria: nowPos(music), estado: yt?.getPlayerState?.() });
 
 /* ---------- controles ---------- */
 function syncButtons(){
