@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>TÓQUEDI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -54,6 +55,29 @@ aside{border-right:1px solid var(--line)}
 #people li{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px;border-radius:4px}
 #people li:hover{background:var(--panel2)}
 #people li:first-child{background:var(--panel2)}
+aside #people{flex:1}
+#music{border-top:1px solid var(--line);padding-bottom:12px}
+#ytWrap{margin:0 12px 10px;border-radius:6px;overflow:hidden;background:#000;height:200px}
+#ytWrap iframe{display:block;width:100%;height:200px}
+.mnow{padding:0 16px;display:grid;gap:2px}
+.mnow b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mnow small{color:var(--mute);font-size:12px}
+.mctl{display:flex;align-items:center;gap:8px;padding:10px 16px 4px}
+.mctl button{width:38px;height:36px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;flex:none}
+.mctl button:disabled{opacity:.4;cursor:default}
+.mctl svg{width:18px;height:18px}
+.mctl input{flex:1;accent-color:var(--acc)}
+#mForm{display:flex;gap:6px;padding:8px 12px 0}
+#mForm input{height:38px;font-size:14px}
+#mForm button{height:38px;padding:0 12px;border-radius:4px;border:0;background:var(--acc);color:#161616;font-weight:600;font-size:13px;flex:none}
+#mQueue{list-style:none;margin:8px 0 0;padding:0 8px;max-height:140px;overflow:auto;font-size:13px}
+#mQueue li{display:grid;grid-template-columns:18px minmax(0,1fr) 28px;gap:6px;align-items:center;padding:5px 8px;border-radius:4px;color:var(--mute)}
+#mQueue li:hover{background:var(--panel2)}
+#mQueue li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+#mQueue li i{font:11px var(--mono);font-style:normal}
+#mQueue button{width:26px;height:26px;border:0;background:none;color:var(--mute);border-radius:4px}
+#mQueue button:hover{background:#333;color:var(--ink)}
+#mUnlock{margin:8px 12px 0;width:calc(100% - 24px);height:36px;border-radius:4px;border:1px solid var(--line);background:var(--panel2);font-size:13px}
 .av{width:38px;height:38px;border-radius:50%;font-family:var(--display);display:grid;place-items:center;font-weight:700;color:#141317;box-shadow:0 0 0 2px var(--panel);transition:box-shadow .12s}
 .talk .av{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ok)}
 .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -136,6 +160,9 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
   <symbol id="i-leave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 15c5-5 13-5 18 0l-2.5 2.5-3-1.5v-3a12 12 0 0 0-7 0v3l-3 1.5z"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
   <symbol id="i-focus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15h18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24" fill="currentColor"><path d="M5 4.5v15l10-7.5z"/><rect x="16" y="4.5" width="3" height="15" rx="1"/></symbol>
   <symbol id="i-logo" viewBox="0 0 32 32"><path d="M3 28c0-11 5.8-20 13-20s13 9 13 20z" fill="#5A5A5A"/><path d="M10 28c0-6.5 2.7-11 6-11s6 4.5 6 11z" fill="#161616"/><circle cx="16" cy="23" r="2.4" fill="#CFCFCF"/></symbol>
 </svg>
 
@@ -167,6 +194,15 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
     <aside>
       <div class="ph" id="countLbl">Na sala</div>
       <ul id="people"></ul>
+      <div id="music">
+        <div class="ph">Música</div>
+        <div id="ytWrap" class="hide"><div id="ytBox"></div></div>
+        <div class="mnow"><b id="mTitle">Nada tocando</b><small id="mBy">Cole um link do YouTube aqui ou no chat</small></div>
+        <div class="mctl"><button type="button" id="mPlay" aria-label="Tocar ou pausar" disabled><svg><use href="#i-play"/></svg></button><button type="button" id="mSkip" aria-label="Pular" disabled><svg><use href="#i-skip"/></svg></button><input type="range" id="mVol" min="0" max="100" aria-label="Volume da música"></div>
+        <button type="button" id="mUnlock" class="hide">Clique para ouvir a música</button>
+        <form id="mForm"><input type="text" id="mIn" placeholder="Link do YouTube" autocomplete="off"><button>Tocar</button></form>
+        <ol id="mQueue"></ol>
+      </div>
     </aside>
     <div id="stage"></div>
     <div id="chat">
@@ -347,6 +383,7 @@ function wireConn(conn, outgoing){
     const p = ensure(conn.peer); const isNew = !p.conn; p.conn = conn; p.outgoing = outgoing;
     if (!outgoing && conn.metadata?.name) p.name = String(conn.metadata.name).slice(0, 24);
     conn.send({ t: 'hello', name: myName, muted, deaf, sharing: !!screenStream });
+    if (music.v) conn.send({ t: 'music', s: music, sync: true });
     if (myId < conn.peer) startAudio(p);
     if (screenStream) sendScreen(p);
     if (isNew && p.name !== '…') sys(`${p.name} entrou.`);
@@ -361,6 +398,7 @@ function onData(id, d){
   if (d.t === 'hello'){ const first = p.name === '…'; Object.assign(p, { name: String(d.name).slice(0, 24), muted: !!d.muted, deaf: !!d.deaf, sharing: !!d.sharing }); if (first) sys(`${p.name} entrou.`); }
   else if (d.t === 'state'){ p.muted = !!d.muted; p.deaf = !!d.deaf; p.sharing = !!d.sharing; if (!p.sharing) removeTile(id); }
   else if (d.t === 'chat') addMsg(p.name, String(d.text).slice(0, 1000), d.ts);
+  else if (d.t === 'music') onMusic(d);
   renderPeople();
 }
 function dropPeer(id){
@@ -555,8 +593,118 @@ function sys(t){ const d = document.createElement('div'); d.className = 'sys'; d
 function pushMsg(d){ const m = $('msgs'), atEnd = m.scrollHeight - m.scrollTop - m.clientHeight < 40; m.append(d); if (atEnd) m.scrollTop = m.scrollHeight; }
 $('chatForm').addEventListener('submit', e => {
   e.preventDefault(); const text = $('chatIn').value.trim(); if (!text) return;
-  const ts = Date.now(); broadcast({ t: 'chat', text, ts }); addMsg(myName, text, ts); $('chatIn').value = '';
+  $('chatIn').value = '';
+  /* só um link do YouTube no chat = vai para a fila de música */
+  const vid = ytId(text);
+  if (vid && /^\S+$/.test(text)){ addSong(vid); return; }
+  const ts = Date.now(); broadcast({ t: 'chat', text, ts }); addMsg(myName, text, ts);
 });
+
+/* ---------- música: player oficial do YouTube tocando sincronizado em cada PC ----------
+   Ninguém retransmite áudio: só vão pela rede os comandos (qual vídeo, em que segundo, tocando ou pausado). */
+let music = { v: 0, by: '', cur: null, queue: [], playing: false, pos: 0, at: 0, note: '' };
+let yt = null, loadedKey = null, musicVol = +(store.get('tq-mvol') ?? 60);
+function ytId(t){ const m = String(t).match(/(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/); return m ? m[1] : null; }
+const nowPos = s => s.playing ? s.pos + (Date.now() - s.at) / 1000 : s.pos;
+const fmt = sec => { sec = Math.max(0, Math.floor(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+async function ytTitle(vid){
+  try { const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + vid)}&format=json`); if (r.ok) return String((await r.json()).title || '').slice(0, 120) || 'Vídeo do YouTube'; } catch {}
+  return 'Vídeo do YouTube';
+}
+function ensurePlayer(){
+  if (ensurePlayer.p) return ensurePlayer.p;
+  ensurePlayer.p = new Promise((res, rej) => {
+    const make = () => {
+      $('ytWrap').classList.remove('hide');
+      yt = new YT.Player('ytBox', { width: '100%', height: '200', playerVars: { playsinline: 1, rel: 0, controls: 0, disablekb: 1, iv_load_policy: 3 },
+        events: { onReady: () => { yt.setVolume(musicVol); if (deaf) yt.mute(); res(yt); }, onStateChange: onYtState, onError: onYtError } });
+    };
+    if (window.YT?.Player) return make();
+    window.onYouTubeIframeAPIReady = make;
+    const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api';
+    sc.onerror = () => { ensurePlayer.p = null; toast('Não carregou o player do YouTube.'); rej(); };
+    document.head.append(sc);
+  });
+  return ensurePlayer.p;
+}
+function commit(mut){
+  const s = structuredClone(music); s.note = ''; mut(s);
+  s.v = music.v + 1; s.by = myId; music = s;
+  broadcast({ t: 'music', s });
+  if (s.note) sys(s.note);
+  applyMusic(); renderMusic();
+}
+function onMusic(d){
+  const s = d.s; if (!s || typeof s.v !== 'number') return;
+  if (s.v < music.v || (s.v === music.v && String(s.by) <= String(music.by))) return;
+  music = s;
+  if (s.note && !d.sync) sys(String(s.note).slice(0, 200));
+  applyMusic(); renderMusic();
+}
+const next = s => { s.cur = s.queue.shift() || null; s.pos = 0; s.at = Date.now(); s.playing = !!s.cur; };
+async function addSong(vid){
+  const title = await ytTitle(vid);
+  commit(s => {
+    const item = { vid, title, by: myName, k: Math.random().toString(36).slice(2, 9) };
+    if (!s.cur){ s.cur = item; s.pos = 0; s.at = Date.now(); s.playing = true; } else s.queue.push(item);
+    s.note = `${myName} adicionou: ${title}`;
+  });
+}
+async function applyMusic(){
+  const s = music;
+  if (!s.cur){ loadedKey = null; if (yt?.stopVideo) yt.stopVideo(); $('ytWrap').classList.add('hide'); $('mUnlock').classList.add('hide'); return; }
+  let p; try { p = await ensurePlayer(); } catch { return; }
+  if (s !== music) return;
+  $('ytWrap').classList.remove('hide');
+  const want = nowPos(s);
+  if (loadedKey !== s.cur.k){
+    loadedKey = s.cur.k;
+    s.playing ? p.loadVideoById({ videoId: s.cur.vid, startSeconds: want }) : p.cueVideoById({ videoId: s.cur.vid, startSeconds: want });
+    if (s.playing) setTimeout(checkBlocked, 3500);
+    return;
+  }
+  if (Math.abs(p.getCurrentTime() - want) > 2) p.seekTo(want, true);
+  s.playing ? p.playVideo() : p.pauseVideo();
+}
+/* o navegador às vezes bloqueia som automático: aí mostra um botão para liberar */
+function checkBlocked(){
+  if (!yt || !music.playing) return;
+  const st = yt.getPlayerState();
+  $('mUnlock').classList.toggle('hide', st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING);
+}
+function onYtState(e){
+  if (e.data === YT.PlayerState.PLAYING) $('mUnlock').classList.add('hide');
+  if (e.data === YT.PlayerState.ENDED && music.cur && loadedKey === music.cur.k){
+    const k = music.cur.k; commit(s => { if (s.cur?.k === k) next(s); });
+  }
+}
+function onYtError(e){
+  if (!music.cur || loadedKey !== music.cur.k) return;
+  const k = music.cur.k, title = music.cur.title;
+  const why = e.data === 101 || e.data === 150 ? 'o dono não deixa tocar fora do YouTube' : 'o vídeo não está disponível';
+  commit(s => { if (s.cur?.k === k){ next(s); s.note = `Não deu para tocar "${title}": ${why}. Pulando.`; } });
+}
+function renderMusic(){
+  const s = music;
+  $('mTitle').textContent = s.cur ? s.cur.title : 'Nada tocando';
+  $('mBy').textContent = s.cur ? `Pedido de ${s.cur.by}` : 'Cole um link do YouTube aqui ou no chat';
+  $('mPlay').disabled = $('mSkip').disabled = !s.cur;
+  $('mPlay').querySelector('use').setAttribute('href', s.playing ? '#i-pause' : '#i-play');
+  $('mQueue').innerHTML = s.queue.map((q, i) => `<li><i>${i + 1}</i><span title="${esc(q.title)}">${esc(q.title)}</span><button type="button" data-k="${esc(q.k)}" aria-label="Tirar da fila">✕</button></li>`).join('');
+}
+$('mVol').value = musicVol;
+$('mVol').oninput = e => { musicVol = +e.target.value; store.set('tq-mvol', musicVol); yt?.setVolume?.(musicVol); };
+$('mPlay').onclick = () => commit(s => { s.pos = nowPos(s); s.at = Date.now(); s.playing = !s.playing; s.note = `${myName} ${s.playing ? 'voltou a tocar' : 'pausou'} a música.`; });
+$('mSkip').onclick = () => commit(s => { s.note = `${myName} pulou "${s.cur?.title}".`; next(s); });
+$('mQueue').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (k) commit(s => { s.queue = s.queue.filter(q => q.k !== k); }); };
+$('mUnlock').onclick = () => { yt?.playVideo(); $('mUnlock').classList.add('hide'); };
+$('mForm').addEventListener('submit', e => {
+  e.preventDefault(); const vid = ytId($('mIn').value.trim());
+  if (!vid){ toast('Isso não parece um link do YouTube.'); return; }
+  $('mIn').value = ''; addSong(vid);
+});
+/* corrige atraso de quem ficou para trás */
+setInterval(() => { if (yt && music.cur && music.playing && loadedKey === music.cur.k && yt.getPlayerState?.() === YT.PlayerState.PLAYING && Math.abs(yt.getCurrentTime() - nowPos(music)) > 2) yt.seekTo(nowPos(music), true); }, 5000);
 
 /* ---------- controles ---------- */
 function syncButtons(){
@@ -576,6 +724,7 @@ function syncButtons(){
 const toggleMute = () => { if (deaf){ deaf = false; peers.forEach(p => p.audio.volume = p.vol); } else muted = !muted; applyMute(); sendState(); syncButtons(); renderPeople(); };
 const toggleDeaf = () => {
   deaf = !deaf; peers.forEach(p => p.audio.volume = deaf ? 0 : p.vol);
+  if (yt?.mute) deaf ? yt.mute() : yt.unMute();
   $('stage').querySelectorAll('.tile').forEach(t => { if (t.dataset.id !== myId) t.querySelector('video').muted = deaf; });
   applyMute(); sendState(); syncButtons(); renderPeople();
 };
