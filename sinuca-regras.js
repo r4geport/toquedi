@@ -19,6 +19,7 @@ for (const sx of [-1, 1]) for (const sz of [-1, 1]){ JAWS.push([sx * W / 2, sz *
 for (const sx of [-1, 1]) for (const sz of [-1, 1]) JAWS.push([sx * W / 2, sz * MID_M]);
 const MU = 0.3, E_BALL = 0.95, E_RAIL = 0.72, DT = 1 / 600, VMAX = 5.6;
 
+export const FPS = 150;
 export const powerToSpeed = p => 0.18 + VMAX * Math.pow(Math.min(1, Math.max(0, p)), 1.35);
 
 /* roda a tacada até tudo parar; devolve quadros a 60 por segundo, eventos de som e o resultado */
@@ -91,7 +92,7 @@ export function simulate(balls0, shot){
       /* segurança: nada atravessa a madeira */
       if (p.on && (Math.abs(p.x) > W / 2 + .06 || Math.abs(p.z) > L / 2 + .06)){ p.on = false; p.vx = p.vz = 0; pots.push(p.id); events.push([t, 'cacapa', 1]); }
     }
-    if (step % 10 === 9) snap();
+    if (step % 4 === 3) snap();   /* 150 quadros por segundo: em tacada forte a branca não "atravessa" a outra no desenho */
   }
   snap();
   function rail(p, axis, t){

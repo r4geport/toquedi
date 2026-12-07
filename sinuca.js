@@ -1,7 +1,7 @@
 /* SINUCA no Bar Dois Irmãos: sinuca brasileira (regras CBBS) num boteco de bairro, em 3D.
    three.js 0.187 com WebGPURenderer (cai para WebGL 2 sozinho). O anfitrião confere cada tacada e manda o resultado. */
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js';
-import { L as TL, W as TW, R, ZB, DR, SPOTS, NAMES, COLORS, POCKETS, simulate, powerToSpeed, evaluate, newMatch, daVez, allowed, shotType, inD, botPlan } from './sinuca-regras.js';
+import { L as TL, W as TW, R, ZB, DR, SPOTS, NAMES, COLORS, POCKETS, simulate, powerToSpeed, FPS, evaluate, newMatch, daVez, allowed, shotType, inD, botPlan } from './sinuca-regras.js';
 
 const BOTS = ['Seu Zé', 'Dona Cida', 'Tonhão', 'Juninho', 'Baiano'];
 const TY = 0.80, BY = TY + R, CB = 0.10;   /* altura do pano, centro das bolas, margem do pano sob as tabelas */
@@ -70,7 +70,7 @@ export function init(tq){
     shot.s = powerToSpeed(shot.p);
     if (S.inHand){ const c = sh.cue; if (!c || !inD(+c[0], +c[1], S.balls)) return; shot.cue = [+c[0], +c[1]]; }
     const res = simulate(S.balls, shot);
-    push(evaluate(S, shot, res), shot, res.frames.length / 60);
+    push(evaluate(S, shot, res), shot, res.frames.length / FPS);
   }
   function push(N, shot, dur = 0){
     tq.broadcast({ t: 'sn', k: 'st', S: N, shot });
@@ -273,7 +273,9 @@ export function init(tq){
     let pwDrag = null;
     pw.addEventListener('pointerdown', e => { if (!myTurn()) return; pwDrag = e.clientY; pw.setPointerCapture(e.pointerId); });
     pw.addEventListener('pointermove', e => { if (pwDrag == null) return; A.p = Math.max(0, Math.min(1, (e.clientY - pwDrag) / (pw.clientHeight * .9))); sendAim(); });
-    pw.addEventListener('pointerup', () => { if (pwDrag == null) return; pwDrag = null; if (A.p > .015) shoot(); else A.p = 0; });
+    pw.addEventListener('pointerup', () => { if (pwDrag == null) return; pwDrag = null; if (A.p > .015) shoot(); else { A.p = 0; tq.toast('Segure na barra e puxe para baixo: quanto mais puxar, mais forte.'); } });
+    pw.addEventListener('pointercancel', () => { pwDrag = null; A.p = 0; sendAim(); });
+    pw.addEventListener('lostpointercapture', () => { if (pwDrag != null){ pwDrag = null; if (A.p > .015) shoot(); else A.p = 0; } });
     const spinEl = q('.sn-spin');
     spinEl.addEventListener('pointerdown', e => {
       const r = spinEl.getBoundingClientRect(); let x = (e.clientX - r.left) / r.width * 2 - 1, y = -((e.clientY - r.top) / r.height * 2 - 1);
@@ -293,14 +295,21 @@ export function init(tq){
 
     function sendAim(){
       const now = performance.now(); if (now - lastAimSent < 80 || !L) return; lastAimSent = now;
-      toHost({ k: 'aim', a: aimVec(), p: A.p, cue: S?.inHand ? A.cue : null });
+      const m = { t: 'sn', k: 'aim', a: aimVec(), p: A.p, cue: S?.inHand ? A.cue : null };
+      if (isHost()) tq.broadcast(m); else toHost(m);
     }
     function shoot(){
-      const vis = A.manual ?? A.vis;
-      if (vis == null || !allowed(S, vis)){ const dv = daVez(S.balls); tq.toast(`Agora tem que visar a da vez: ${NAMES[dv]} (${dv}).`); A.p = 0; return; }
+      const vis = targetBall();
       if (S.inHand && !(A.cue && inD(A.cue[0], A.cue[1], S.balls))){ tq.toast('Põe a branca dentro do D primeiro.'); A.p = 0; return; }
       toHost({ k: 'shot', shot: { a: aimVec(), p: A.p, sp: A.spin, v: vis, cue: S.inHand ? A.cue : null } });
       A.p = 0; A.manual = null; pf.style.height = '0';
+    }
+    /* bola visada: a escolhida no botão; senão a que está na linha da mira, se puder; senão a da vez.
+       Mirar numa bola que não pode não trava a tacada: a regra julga depois (tocar outra antes é falta) */
+    function targetBall(){
+      if (A.manual != null && allowed(S, A.manual)) return A.manual;
+      if (A.vis != null && allowed(S, A.vis)) return A.vis;
+      return daVez(S.balls);
     }
     function remoteAim(m){ remote = { a: m.a, p: m.p || 0, cue: m.cue, at: performance.now() }; if (!myTurn()) A.ang = Math.atan2(m.a[1], m.a[0]); }
 
@@ -310,7 +319,7 @@ export function init(tq){
       if (anim){ clearTimeout(anim.timer); anim = null; }
       anim = { res, t: -0.16, start: performance.now() + 160, N, ev: 0, lastSnd: -1, shot, prev };
       /* aba em segundo plano quase não desenha: garante que a vez anda mesmo assim */
-      anim.timer = setTimeout(() => { if (anim?.N === N) finish(); }, res.frames.length / 60 * 1000 + 1200);
+      anim.timer = setTimeout(() => { if (anim?.N === N) finish(); }, res.frames.length / FPS * 1000 + 1200);
       A.ang = Math.atan2(shot.a[1], shot.a[0]);
       sfx('taco', shot.p);
       remote = null;
@@ -368,11 +377,11 @@ export function init(tq){
       else if (S.phase === 'livre') ph = `${who}: colorida livre, qualquer bola`;
       else ph = `${who}: da vez (${NAMES[dv]}) ou colorida com castigo`;
       phase.innerHTML = `<i style="background:${HEX(dv)}"></i>${ph}`;
-      const vis = A.manual ?? A.vis;
+      const vis = myTurn() ? targetBall() : null, wrong = myTurn() && A.manual == null && A.vis != null && !allowed(S, A.vis);
       chips.innerHTML = myTurn() ? S.balls.filter(b => b.on && b.id > 0).map(b => {
         const ok = allowed(S, b.id), t = ok ? shotType(S, b.id) : '';
         return `<button type="button" data-v="${b.id}" class="${b.id === vis ? 'sel' : ''} ${ok ? '' : 'no'}" title="${NAMES[b.id]} (${b.id})${t ? ', ' + (t === 'castigo' ? 'com castigo' : t === 'livre' ? 'livre' : 'da vez') : ''}" style="--c:${HEX(b.id)}">${b.id}</button>`;
-      }).join('') + (vis ? `<span class="tp">${shotType(S, vis) === 'castigo' ? 'com castigo: se errar, é falta' : shotType(S, vis) === 'livre' ? 'livre' : 'da vez'}</span>` : '') : '';
+      }).join('') + (wrong ? `<span class="tp bad">a mira pega primeiro na ${NAMES[A.vis]}: vai ser falta</span>` : vis ? `<span class="tp">${shotType(S, vis) === 'castigo' ? 'com castigo: se errar, é falta' : shotType(S, vis) === 'livre' ? 'livre' : 'da vez'}</span>` : '') : '';
       let a = '';
       if (myTurn() && S.recusa?.by === tq.id){ const o = S.players.find(p => p.id !== tq.id); a += `<button type="button" class="sn-btn" data-a="pass">Passar a jogada pro ${esc(o.name)}</button>`; }
       if (!S.over && S.players.some(p => p.id === tq.id)) a += `<button type="button" class="sn-mini" data-a="concede">Desistir</button>`;
@@ -461,7 +470,7 @@ export function init(tq){
       /* bolas */
       if (anim){
         anim.t = (performance.now() - anim.start) / 1000;
-        const fr = anim.res.frames, t = Math.max(0, anim.t), i = Math.min(fr.length - 1, Math.floor(t * 60)), j = Math.min(fr.length - 1, i + 1), u = Math.min(1, t * 60 - i);
+        const fr = anim.res.frames, t = Math.max(0, anim.t), i = Math.min(fr.length - 1, Math.floor(t * FPS)), j = Math.min(fr.length - 1, i + 1), u = Math.min(1, t * FPS - i);
         for (const m of balls){
           const id = m.userData.id, a = fr[i], b = fr[j];
           if (a[id * 3 + 2]){ m.visible = true; m.userData.fall = 0; placeBall(m, a[id * 3] + (b[id * 3] - a[id * 3]) * u, a[id * 3 + 1] + (b[id * 3 + 1] - a[id * 3 + 1]) * u); }
@@ -475,7 +484,7 @@ export function init(tq){
         if (anim.shot.cue && anim.t < 0){ placeBall(balls[0], anim.shot.cue[0], anim.shot.cue[1]); balls[0].visible = true; }
         const evs = anim.res.events;
         while (anim.ev < evs.length && evs[anim.ev][0] <= t){ const [et, k, v] = evs[anim.ev++]; if (t - et < .25 && (et - anim.lastSnd > .012 || k === 'cacapa')){ sfx(k, k === 'bola' ? v / 2.5 : v / 3); anim.lastSnd = et; } }
-        if (t * 60 >= fr.length + 30) finish();
+        if (t * FPS >= fr.length + FPS / 2) finish();
       } else {
         for (const m of balls){
           const b = S?.balls.find(x => x.id === m.userData.id);
@@ -981,6 +990,7 @@ function injectCss(){
 #sinuca .sn-balls button{width:32px;height:32px;border-radius:50%;border:2px solid transparent;background:radial-gradient(circle at 35% 30%,#ffffff70,var(--c) 45%,#000 140%);color:#fff;font:800 12px Archivo,sans-serif;text-shadow:0 1px 2px #000;cursor:pointer}
 #sinuca .sn-balls button.sel{border-color:#fff;transform:scale(1.15)}
 #sinuca .sn-balls button.no{opacity:.35}
+#sinuca .sn-balls .tp.bad{color:#fff;background:#b3261ee0}
 #sinuca .sn-balls .tp{font:12px "JetBrains Mono",monospace;color:#cfcfcf;background:#161616d0;padding:4px 8px;border-radius:4px}
 #sinuca .sn-acts{display:flex;gap:8px}
 #sinuca .sn-msg{font:13px "IBM Plex Sans",sans-serif;color:#d0d0d0;background:#0d0d0dd0;padding:6px 10px;border-radius:4px;max-width:100%}
