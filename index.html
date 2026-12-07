@@ -127,6 +127,14 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
 .ctl.leave{background:var(--bad);color:#fff;width:64px}
 .ctl .tip{position:absolute;bottom:56px;background:#000;color:#fff;font-size:12px;padding:4px 8px;border-radius:4px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .1s}
 .ctl:hover .tip{opacity:1}
+.gmenu{position:absolute;bottom:58px;left:50%;transform:translateX(-50%);background:#161616;border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:210px;z-index:20;box-shadow:0 16px 40px #000a}
+.gmenu.hide{display:none}
+.gmenu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 12px;border-radius:6px;border:0;background:none;color:var(--ink);text-align:left;cursor:pointer}
+.gmenu button:hover{background:var(--panel2)}
+.gmenu b{font:900 16px var(--display)}
+.gmenu small{color:var(--mute);font-size:12px}
+.gmenu button.ping b::after{content:'mesa aberta';margin-left:8px;font:600 10px var(--mono);color:#161616;background:var(--acc);padding:2px 6px;border-radius:3px;vertical-align:middle}
+.gwrap{position:relative}
 #meter{position:absolute;left:8px;right:8px;bottom:5px;height:3px;border-radius:2px;background:var(--ok);transform-origin:left;transform:scaleX(0)}
 
 #settings{position:absolute;bottom:84px;left:50%;transform:translateX(-50%);width:min(400px,94vw);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 18px 18px;box-shadow:0 20px 50px #0008;z-index:5}
@@ -226,7 +234,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
     <button class="ctl" id="bMic" aria-label="Microfone"><svg><use href="#i-mic"/></svg><i id="meter"></i><span class="tip">Mutar (M)</span></button>
     <button class="ctl" id="bDeaf" aria-label="Áudio"><svg><use href="#i-head"/></svg><span class="tip">Desligar áudio (D)</span></button>
     <button class="ctl" id="bScreen" aria-label="Compartilhar tela"><svg><use href="#i-screen"/></svg><span class="tip">Compartilhar tela</span></button>
-    <button class="ctl" id="bGame" aria-label="Jogos"><svg><use href="#i-cards"/></svg><span class="tip">ZERA! (jogo de cartas)</span></button>
+    <span class="gwrap"><button class="ctl" id="bGame" aria-label="Jogos" aria-haspopup="true"><svg><use href="#i-cards"/></svg><span class="tip">Jogos</span></button><div class="gmenu hide" id="gMenu" role="menu"><button type="button" data-g="zera" role="menuitem"><b>ZERA!</b><small>Cartas, de 2 a 8 pessoas</small></button><button type="button" data-g="sinuca" role="menuitem"><b>Sinuca</b><small>Regra brasileira, no boteco</small></button></div></span>
     <button class="ctl" id="bSet" aria-label="Ajustes"><svg><use href="#i-gear"/></svg><span class="tip">Ajustes</span></button>
     <button class="ctl leave" id="bLeave" aria-label="Sair"><svg><use href="#i-leave"/></svg><span class="tip">Sair</span></button>
     <div id="settings" class="hide">
@@ -401,7 +409,7 @@ function wireConn(conn, outgoing){
     conn.send({ t: 'hello', name: myName, muted, deaf, sharing: !!screenStream });
     conn.send({ t: 'ping', a: Date.now() });
     if (music.v) conn.send({ t: 'music', s: wire(music), sync: true });
-    game?.onPeer(conn.peer);
+    game?.onPeer(conn.peer); sinuca?.onPeer(conn.peer);
     if (myId < conn.peer) startAudio(p);
     if (screenStream) sendScreen(p);
     if (isNew && p.name !== '…'){ sys(`${p.name} entrou.`); chime('in'); }
@@ -418,6 +426,7 @@ function onData(id, d){
   else if (d.t === 'chat'){ addMsg(p.name, String(d.text).slice(0, 1000), d.ts); chime('msg'); unreadBump(); }
   else if (d.t === 'music') onMusic(d, id);
   else if (d.t === 'g') loadGame().then(g => g.onMsg(id, d)).catch(() => {});
+  else if (d.t === 'sn') loadSinuca().then(g => g.onMsg(id, d)).catch(() => {});
   else if (d.t === 'ping') p.conn?.open && p.conn.send({ t: 'pong', a: d.a });
   else if (d.t === 'pong' && typeof d.a === 'number'){ const r = Date.now() - d.a; if (r >= 0 && r < 5000) p.rtt = Math.min(p.rtt ?? Infinity, r); }
   renderPeople();
@@ -425,7 +434,7 @@ function onData(id, d){
 function dropPeer(id){
   const p = peers.get(id); if (!p) return;
   p.audioCall?.close(); p.screenOut?.close(); p.screenIn?.close(); p.audio.srcObject = null;
-  peers.delete(id); removeTile(id); game?.onLeave(id);
+  peers.delete(id); removeTile(id); game?.onLeave(id); sinuca?.onLeave(id);
   if (p.name !== '…'){ sys(`${p.name} saiu.`); chime('out'); }
   renderPeople();
 }
@@ -774,19 +783,35 @@ setInterval(() => {
 window.tqDebug = () => ({ tocando: yt?.getCurrentTime?.(), deveria: nowPos(music), estado: yt?.getPlayerState?.() });
 
 /* ---------- jogo de cartas ZERA! (carrega só quando alguém usa) ---------- */
-let game = null, gameP = null;
-const tq = {
+let game = null, gameP = null, sinuca = null, sinucaP = null;
+const gFlags = { zera: false, sinuca: false };
+function mkTq(name){ return {
   get id(){ return myId; }, get name(){ return myName; }, get deaf(){ return deaf; },
   nameOf: id => peers.get(id)?.name || '?',
   peers: () => [...peers.values()].filter(p => p.conn?.open).map(p => ({ id: p.id, name: p.name })),
   send: (id, m) => { const p = peers.get(id); if (p?.conn?.open) p.conn.send(m); },
   broadcast: m => broadcast(m), toast, audio: () => ctx, stage: $('stage'),
-  flagGame: st => { $('bGame').classList.toggle('on', st === 'open'); $('bGame').classList.toggle('ping', st === 'ping'); }
-};
+  flagGame: st => {
+    gFlags[name] = st; const v = Object.values(gFlags);
+    $('bGame').classList.toggle('on', v.includes('open')); $('bGame').classList.toggle('ping', !v.includes('open') && v.includes('ping'));
+    $('gMenu').querySelector(`[data-g="${name}"]`).classList.toggle('ping', st === 'ping' || st === 'open');
+  }
+}; }
+const tq = mkTq('zera');
 function loadGame(){
   return gameP ||= import('./zera.js').then(m => (game = m.init(tq))).catch(e => { gameP = null; console.error(e); toast('Não carregou o jogo. Verifique a internet.'); throw e; });
 }
-$('bGame').onclick = () => loadGame().then(g => g.toggle());
+function loadSinuca(){
+  return sinucaP ||= import('./sinuca.js').then(m => (sinuca = m.init(mkTq('sinuca')))).catch(e => { sinucaP = null; console.error(e); toast('Não carregou a sinuca. Verifique a internet.'); throw e; });
+}
+$('bGame').onclick = e => { e.stopPropagation(); $('gMenu').classList.toggle('hide'); };
+$('gMenu').onclick = e => {
+  const g = e.target.closest('[data-g]')?.dataset.g; if (!g) return;
+  $('gMenu').classList.add('hide');
+  if (g === 'zera'){ if (sinuca?.open) sinuca.toggle(false); loadGame().then(x => x.toggle()); }
+  else { if (game) game.toggle(false); loadSinuca().then(x => x.toggle()); }
+};
+document.addEventListener('click', e => { if (!e.target.closest('.gwrap')) $('gMenu').classList.add('hide'); });
 
 /* ---------- controles ---------- */
 function syncButtons(){
