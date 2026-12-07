@@ -36,6 +36,9 @@ input:focus,select:focus{border-color:var(--focus);outline:0}
 .primary{width:100%;height:46px;margin-top:20px;border:0;border-radius:8px;background:var(--acc);color:#161616;font:800 15px var(--display);letter-spacing:.04em;text-transform:uppercase}
 .primary:disabled{opacity:.6;cursor:wait}
 .note{font-size:13px;color:var(--mute);margin-top:14px}
+.invok{margin-top:12px;font-size:13px;color:var(--ok)}
+#unlock{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.72);cursor:pointer;color:#fff;font:700 20px/1.3 var(--display);text-align:center;padding:20px}
+#unlock small{display:block;font-size:14px;font-weight:400;color:#bbb;margin-top:6px}
 .chk{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;color:var(--mute);cursor:pointer}
 .chk input{width:16px;height:16px;accent-color:var(--ok)}
 .empty .primary{width:auto;padding:0 22px;margin-top:18px}
@@ -184,6 +187,7 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
   <symbol id="i-logo" viewBox="0 0 32 32"><path d="M3 28c0-11 5.8-20 13-20s13 9 13 20z" fill="#5A5A5A"/><path d="M10 28c0-6.5 2.7-11 6-11s6 4.5 6 11z" fill="#161616"/><circle cx="16" cy="23" r="2.4" fill="#CFCFCF"/></symbol>
 </svg>
 
+<div id="unlock" class="hide" role="button" tabindex="0">Você já está na sala. Clique para ligar o som<small>O navegador só deixa tocar áudio depois de um clique.</small></div>
 <section id="join">
   <form class="card" id="joinForm" autocomplete="on">
     <div class="logo"><span>TÓQUED<b>I</b></span><small>VOZ · TELA</small></div>
@@ -193,12 +197,15 @@ footer{display:flex;justify-content:center;align-items:center;gap:10px;border-to
     <input type="text" id="fName" maxlength="24" required autocomplete="nickname">
     <label for="fRoom">Sala</label>
     <input type="text" id="fRoom" maxlength="40" required placeholder="ex.: galera">
-    <label for="fPass">Senha da sala</label>
-    <input type="password" id="fPass" maxlength="64" required autocomplete="current-password">
-    <label class="chk"><input type="checkbox" id="fRemember" checked>Lembrar sala e senha neste PC</label>
+    <div id="passBox">
+      <label for="fPass">Senha da sala</label>
+      <input type="password" id="fPass" maxlength="64" autocomplete="current-password">
+    </div>
+    <div class="invok hide" id="invOk">Convite reconhecido: não precisa de senha.</div>
+    <label class="chk"><input type="checkbox" id="fRemember" checked>Entrar direto da próxima vez neste PC</label>
     <button class="primary" id="joinBtn">Entrar</button>
     <div class="err" id="joinErr" role="alert"></div>
-    <div class="note">Mesma sala e mesma senha = mesma conversa. A senha nunca sai do seu navegador: ela só gera o endereço secreto da sala.</div>
+    <div class="note" id="joinNote">Mesma sala e mesma senha = mesma conversa. A senha nunca sai do seu navegador: ela só gera o endereço secreto da sala.</div>
   </form>
 </section>
 
@@ -284,7 +291,8 @@ function sdpT(sdp){
 /* ---------- áudio local ---------- */
 async function setupAudio(deviceId){
   ctx = ctx || new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
-  await ctx.resume();
+  /* sem clique o navegador deixa o áudio suspenso: não espera, o aviso de "ligar o som" resolve */
+  await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 400))]);
   if (!outDest){ outDest = ctx.createMediaStreamDestination(); sendStream = outDest.stream; localAnalyser = ctx.createAnalyser(); localAnalyser.fftSize = 512; }
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -319,23 +327,55 @@ async function fillMics(){
 const applyMute = () => { sendStream?.getAudioTracks().forEach(t => t.enabled = !muted && !deaf); };
 
 /* ---------- entrar ---------- */
+/* Convite: #sala/chave. A chave é o endereço secreto da sala (derivado da senha),
+   então quem abre o link entra sem digitar senha. O que vem depois do # nunca vai para servidor nenhum. */
+const KEY_RE = /^[0-9a-f]{28}$/;
+const roomKeyOf = r => r.trim().toLowerCase();
+const keyFromPass = async (room, pass) => (await sha(`toca|${roomKeyOf(room)}|${pass}`)).slice(0, 28);
+const savedKey = room => { const k = store.get('tq-key-' + roomKeyOf(room)); return k && KEY_RE.test(k) ? k : null; };
+const inviteLink = () => location.origin + location.pathname + '#' + encodeURIComponent(roomLabel) + '/' + prefix.slice(5);
+let linkKey = null, linkRoom = null;
+{
+  const h = location.hash.slice(1), i = h.lastIndexOf('/');
+  let r = h, k = '';
+  if (i >= 0){ r = h.slice(0, i); k = h.slice(i + 1).toLowerCase(); }
+  try { r = decodeURIComponent(r); } catch {}
+  if (r && KEY_RE.test(k)){ linkRoom = r; linkKey = k; } else if (r) linkRoom = r;
+}
+/* quem já salvou a senha numa versão antiga: vira chave */
+try {
+  const old = []; for (let i = 0; i < localStorage.length; i++){ const n = localStorage.key(i); if (n?.startsWith('tq-pass-')) old.push(n); }
+  for (const n of old) keyFromPass(n.slice(8), store.get(n) || '').then(k => { if (!store.get('tq-key-' + n.slice(8))) store.set('tq-key-' + n.slice(8), k); store.del(n); refreshKey(); });
+} catch {}
 $('fName').value = store.get('toca-name') || '';
-$('fRoom').value = decodeURIComponent(location.hash.slice(1)) || store.get('toca-room') || '';
-const savedPass = () => store.get('tq-pass-' + $('fRoom').value.trim().toLowerCase());
-$('fPass').value = savedPass() || '';
-$('fRoom').addEventListener('input', () => { $('fPass').value = savedPass() || ''; });
-(!$('fName').value ? $('fName') : !$('fRoom').value ? $('fRoom') : !$('fPass').value ? $('fPass') : $('joinBtn')).focus();
+$('fRoom').value = linkRoom || store.get('toca-room') || '';
+const curKey = () => {
+  const r = $('fRoom').value.trim();
+  if (linkKey && roomKeyOf(r) === roomKeyOf(linkRoom)) return linkKey;
+  return r ? savedKey(r) : null;
+};
+function refreshKey(){
+  const k = curKey();
+  $('passBox').classList.toggle('hide', !!k); $('invOk').classList.toggle('hide', !k);
+  $('joinNote').classList.toggle('hide', !!k);
+}
+$('fRoom').addEventListener('input', refreshKey);
+refreshKey();
+(!$('fName').value ? $('fName') : !$('fRoom').value ? $('fRoom') : !curKey() ? $('fPass') : $('joinBtn')).focus();
 
-$('joinForm').addEventListener('submit', async e => {
-  e.preventDefault();
+async function join(){
   if (!window.Peer){ $('joinErr').textContent = 'Não carregou a biblioteca de conexão. Verifique a internet e recarregue.'; return; }
   myName = $('fName').value.trim(); roomLabel = $('fRoom').value.trim();
-  const pass = $('fPass').value; if (!myName || !roomLabel || !pass) return;
-  store.set('toca-name', myName); store.set('toca-room', roomLabel);
-  $('fRemember').checked ? store.set('tq-pass-' + roomLabel.toLowerCase(), pass) : store.del('tq-pass-' + roomLabel.toLowerCase());
+  const pass = $('fPass').value, key = curKey();
+  if (!myName){ $('fName').focus(); return; }
+  if (!roomLabel){ $('fRoom').focus(); return; }
+  if (!key && !pass){ $('fPass').focus(); return; }
   $('joinBtn').disabled = true; $('joinErr').textContent = ''; $('joinBtn').textContent = 'Conectando…';
   try {
-    prefix = 'toca-' + (await sha(`toca|${roomLabel.toLowerCase()}|${pass}`)).slice(0, 28);
+    prefix = 'toca-' + (key || await keyFromPass(roomLabel, pass));
+    store.set('toca-name', myName); store.set('toca-room', roomLabel);
+    if ($('fRemember').checked){ store.set('tq-key-' + roomKeyOf(roomLabel), prefix.slice(5)); store.set('tq-auto', '1'); }
+    else { store.del('tq-key-' + roomKeyOf(roomLabel)); store.del('tq-auto'); }
     await setupAudio(store.get('toca-mic'));
     peer = await claimSlot();
     if (!peer) throw new Error('A sala está cheia (máximo de ' + MAX + ' pessoas).');
@@ -344,7 +384,10 @@ $('joinForm').addEventListener('submit', async e => {
     $('joinErr').textContent = err.message || 'Não foi possível conectar.';
     $('joinBtn').disabled = false; $('joinBtn').textContent = 'Entrar';
   }
-});
+}
+$('joinForm').addEventListener('submit', e => { e.preventDefault(); join(); });
+/* entra sozinho: já tem nome e chave, e (abriu um convite ou pediu para entrar direto) */
+if ($('fName').value && $('fRoom').value && curKey() && (linkKey || store.get('tq-auto') === '1')) addEventListener('load', join, { once: true });
 
 function tryPeer(id){
   return new Promise(res => {
@@ -354,11 +397,17 @@ function tryPeer(id){
     p.once('error', e => { clearTimeout(t); p.destroy(); res({ err: e.type }); });
   });
 }
+/* tenta as vagas em lotes paralelos e fica com a menor livre; as outras são soltas na hora */
 async function claimSlot(){
-  for (let k = 1; k <= MAX; k++){
-    const r = await tryPeer(slotId(k));
-    if (r.p) return r.p;
-    if (r.err !== 'unavailable-id') throw new Error('Servidor de conexão fora do ar (' + r.err + '). Tente de novo em instantes.');
+  const BATCH = 4;
+  for (let s = 1; s <= MAX; s += BATCH){
+    const ks = []; for (let k = s; k < s + BATCH && k <= MAX; k++) ks.push(k);
+    const rs = await Promise.all(ks.map(k => tryPeer(slotId(k))));
+    let got = null;
+    for (const r of rs){ if (r.p){ if (!got) got = r.p; else r.p.destroy(); } }
+    if (got) return got;
+    const bad = rs.find(r => r.err !== 'unavailable-id');
+    if (bad) throw new Error('Servidor de conexão fora do ar (' + bad.err + '). Tente de novo em instantes.');
   }
   return null;
 }
@@ -366,14 +415,15 @@ async function claimSlot(){
 function enterRoom(){
   $('join').classList.add('hide'); $('room').classList.remove('hide');
   $('roomName').textContent = roomLabel; document.title = `${roomLabel} · TÓQUEDI`;
-  history.replaceState(null, '', '#' + encodeURIComponent(roomLabel));
+  history.replaceState(null, '', inviteLink().slice(location.origin.length));
+  if (ctx.state !== 'running') $('unlock').classList.remove('hide');
   peer.on('connection', c => wireConn(c, false));
   peer.on('call', onCall);
   peer.on('error', e => { if (e.type !== 'peer-unavailable') console.warn(e.type, e); });
   peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => peer.reconnect(), 1500); });
   scan(true); scanTimer = setInterval(() => scan(false), 15000);
   levelTimer = setInterval(levels, 120);
-  sys('Você entrou. Mande o convite e a senha para o pessoal.');
+  sys('Você entrou. Clique em "Copiar convite" e mande o link: quem abrir já entra.');
   renderPeople(); renderStage(); syncButtons();
 }
 /* quem chega conecta em todo mundo; depois, a cada 15 s, reconecta quem se perdeu */
@@ -840,14 +890,24 @@ $('bDeaf').onclick = toggleDeaf;
 $('bScreen').onclick = () => screenStream ? stopShare() : startShare();
 $('bSet').onclick = () => { $('settings').classList.toggle('hide'); fillMics(); };
 document.addEventListener('click', e => { if (!e.target.closest('#settings,#bSet')) $('settings').classList.add('hide'); });
-$('bLeave').onclick = () => { stopShare(); peer?.destroy(); location.reload(); };
+$('bLeave').onclick = () => { stopShare(); peer?.destroy(); store.del('tq-auto'); history.replaceState(null, '', location.pathname + '#' + encodeURIComponent(roomLabel)); location.reload(); };
+function unlockAudio(){
+  if (!ctx) return;
+  ctx.resume().then(() => { if (ctx.state === 'running') $('unlock').classList.add('hide'); });
+  for (const p of peers.values()) p.audio.play().catch(() => {});
+  document.querySelectorAll('video').forEach(v => v.play().catch(() => {}));
+  if (typeof music !== 'undefined' && music?.playing) yt?.playVideo?.();
+}
+$('unlock').onclick = unlockAudio;
+document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running') unlockAudio(); }, true);
+document.addEventListener('keydown', () => { if (ctx && ctx.state !== 'running') unlockAudio(); }, true);
 $('nsSw').onchange = async e => { nsOn = e.target.checked; store.set('toca-ns', nsOn ? '1' : '0'); await wireNs(); };
 $('micSel').onchange = async e => { store.set('toca-mic', e.target.value); await setupAudio(e.target.value); applyMute(); };
 $('resSeg').onclick = e => { const v = +e.target.closest('button')?.dataset.v; if (!v) return; shareRes = v; store.set('tq-res', v); syncButtons(); applyQuality(); };
 $('fpsSeg').onclick = e => { const v = +e.target.closest('button')?.dataset.v; if (!v) return; shareFps = v; store.set('tq-fps', v); syncButtons(); applyQuality(); };
 $('invite').onclick = async () => {
-  const link = location.origin + location.pathname + '#' + encodeURIComponent(roomLabel);
-  try { await navigator.clipboard.writeText(link); toast('Link copiado. Mande a senha separado.'); } catch { toast(link, 8000); }
+  const link = inviteLink();
+  try { await navigator.clipboard.writeText(link); toast('Convite copiado. Quem abrir o link já entra, sem senha.'); } catch { toast(link, 8000); }
 };
 document.addEventListener('keydown', e => {
   if (!peer || e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input,select,textarea')) return;
